@@ -259,7 +259,7 @@ ShipAI is an administrative client. Treat both the application and the connected
 - **Command safety:** Docker preset values, image names, ports, and environment keys are validated before execution; values are safely shell-quoted. ShipAI does not execute user-entered shell fragments.
 - **Privileges:** Docker access can provide root-equivalent control. Use least privilege and review sudo policy.
 - **Network exposure:** bind services to trusted interfaces, configure firewalls, use HTTPS for public administration, and change default credentials immediately.
-- **Telemetry:** no hosted control plane is required. Optional anonymous lifecycle telemetry is inactive unless `POSTHOG_API_KEY` is configured.
+- **Telemetry:** no hosted control plane is required. Anonymous app-launch and successful model-download events are sent to Aptabase's EU endpoint. Aptabase also includes basic app, operating-system, and locale metadata; ShipAI does not send server addresses, account names, or credentials.
 
 Security issues should be reported privately where possible. Do not include real credentials, private keys, public IPs, or server logs containing secrets.
 

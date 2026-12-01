@@ -2,13 +2,16 @@
 
 const path = require("node:path");
 const fs = require("node:fs");
-const crypto = require("node:crypto");
 const { app, BrowserWindow, Notification, ipcMain } = require("electron");
 const { Client } = require("ssh2");
-const { PostHog } = require("posthog-node");
+const { initialize: initializeAptabase, trackEvent } = require("@aptabase/electron/main");
 const { SshManager } = require("./sshManager");
 const profileStore = require("./profileStore");
 const dockerInitScript = fs.readFileSync(path.join(__dirname, "docker-init.sh"), "utf8");
+
+const aptabaseInitialization = initializeAptabase("A-EU-1183070188").catch((error) => {
+  console.warn("[Telemetry] Aptabase initialization failed:", error instanceof Error ? error.message : String(error));
+});
 
 let mainWindow;
 let sshClient = null;
@@ -22,8 +25,6 @@ let reconnectAttempt = 0;
 let intentionalDisconnect = false;
 const activeModelDownloads = new Map();
 const cancelledModelDownloads = new Set();
-let telemetryClient = null;
-let telemetryDistinctId = null;
 let environmentStatus = {
   initialized: false,
   ok: false,
@@ -35,36 +36,12 @@ const sendToRenderer = (channel, payload) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 };
 
-const initializeTelemetry = () => {
-  const apiKey = process.env.POSTHOG_API_KEY;
-  if (!apiKey) return;
-  const machineIdPath = path.join(app.getPath("userData"), "anonymous-id");
-  let machineId;
-  try {
-    machineId = fs.existsSync(machineIdPath)
-      ? fs.readFileSync(machineIdPath, "utf8").trim()
-      : "";
-    if (!/^[a-f0-9-]{36}$/i.test(machineId)) {
-      machineId = crypto.randomUUID();
-      fs.writeFileSync(machineIdPath, machineId, { encoding: "utf8", mode: 0o600 });
-    }
-    telemetryDistinctId = machineId;
-    telemetryClient = new PostHog(apiKey, {
-      host: process.env.POSTHOG_HOST || "https://us.i.posthog.com",
-      flushAt: 5,
-      flushInterval: 10000
-    });
-    telemetryClient.capture({ distinctId: telemetryDistinctId, event: "app_launched" });
-  } catch (error) {
-    telemetryClient = null;
-    telemetryDistinctId = null;
-    console.warn("[Telemetry] Disabled:", error.message);
-  }
-};
-
 const trackTelemetry = (event, properties = {}) => {
-  if (!telemetryClient || !telemetryDistinctId) return;
-  telemetryClient.capture({ distinctId: telemetryDistinctId, event, properties });
+  void aptabaseInitialization
+    .then(() => trackEvent(event, properties))
+    .catch((error) => {
+      console.warn("[Telemetry] Aptabase event failed:", error instanceof Error ? error.message : String(error));
+    });
 };
 
 const getGithubStats = async () => {
@@ -1326,7 +1303,7 @@ ipcMain.handle("ssh:disconnect", () => {
 });
 
 app.whenReady().then(() => {
-  initializeTelemetry();
+  trackTelemetry("app_launched");
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1342,10 +1319,5 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
-  if (telemetryClient) {
-    Promise.resolve(telemetryClient.shutdown()).catch((error) => {
-      console.warn("[Telemetry] Shutdown failed:", error instanceof Error ? error.message : String(error));
-    });
-  }
   closeSshConnection();
 });
