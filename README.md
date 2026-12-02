@@ -7,7 +7,7 @@
 
 ## Private infrastructure control for Linux AI servers
 
-**ShipAI v1.5.0** is a private-by-design Electron desktop application for managing remote Linux servers over SSH. It combines live hardware telemetry, Ollama model deployment and chat, Docker service installation, container lifecycle controls, and safe remote power operations in one focused workspace.
+**ShipAI v1.6.0** is a private-by-design Electron desktop application for managing remote Linux servers over SSH. It combines live hardware telemetry, Ollama model deployment and chat, Docker service installation, custom Compose stacks, container lifecycle controls, and safe remote power operations in one focused workspace.
 
 ShipAI connects directly from your computer to the server you select. It is not a cloud proxy, hosted dashboard, or SaaS control plane.
 
@@ -20,6 +20,7 @@ ShipAI connects directly from your computer to the server you select. It is not 
 - [Installation](#installation)
 - [First connection](#first-connection)
 - [Docker service catalogue](#docker-service-catalogue)
+- [Settings and telemetry](#settings-and-telemetry)
 - [Ollama and model management](#ollama-and-model-management)
 - [Security and privacy](#security-and-privacy)
 - [Troubleshooting](#troubleshooting)
@@ -52,6 +53,8 @@ ShipAI connects directly from your computer to the server you select. It is not 
 - Every running service displays the actual reachable URL, including the selected fallback port.
 - Copy-to-clipboard URL action and service-specific “What to do next” instructions.
 - Start, stop, restart, inspect logs, and delete containers.
+- Deploy custom Docker Compose YAML over SSH into a named project directory, with live command output.
+- Configure deployment paths, refresh interval, connection timeout, image pulls, and view density in Settings.
 - Deletion uses `docker rm -f`; a second confirmation controls whether matching Docker volumes/data should also be removed.
 - AI containers include `host.docker.internal:host-gateway` where needed to reach Ollama on the host.
 - All remote operations run through SSH and Docker commands; ShipAI does not upload shell scripts to the server.
@@ -61,6 +64,13 @@ ShipAI connects directly from your computer to the server you select. It is not 
 - Confirmed restart and shutdown controls.
 - SSH reconnect handling with explicit status and error messages.
 - Bounded command execution and cancellation to avoid a permanently blocked interface.
+
+### Settings and telemetry
+
+- Configure the remote stack directory, dashboard and Docker-log refresh interval, view density, SSH timeout, and automatic image pulls.
+- Prune unused Docker images from the connected host after an explicit confirmation.
+- Anonymous Usage Telemetry is enabled by default and can be disabled at any time. The preference is stored in the local ShipAI settings file.
+- The Settings page includes the app version and a link to the project repository.
 
 ## Requirements
 
@@ -259,7 +269,9 @@ ShipAI is an administrative client. Treat both the application and the connected
 - **Command safety:** Docker preset values, image names, ports, and environment keys are validated before execution; values are safely shell-quoted. ShipAI does not execute user-entered shell fragments.
 - **Privileges:** Docker access can provide root-equivalent control. Use least privilege and review sudo policy.
 - **Network exposure:** bind services to trusted interfaces, configure firewalls, use HTTPS for public administration, and change default credentials immediately.
-- **Telemetry:** no hosted control plane is required. Anonymous app-launch and successful model-download events are sent to Aptabase's EU endpoint. Aptabase also includes basic app, operating-system, and locale metadata; ShipAI does not send server addresses, account names, or credentials.
+- **Telemetry:** no hosted control plane is required. Anonymous app-launch, session, and successful model-download events, app version, platform, and runtime mode are sent to Aptabase's EU endpoint only while Anonymous Usage Telemetry is enabled. The setting is on by default and can be changed at any time in Settings; ShipAI does not send server addresses, account names, or credentials. Aptabase initializes in both source/development and packaged runs. The main process waits up to five seconds for pending analytics requests when the app exits.
+
+To verify telemetry during development, run `npm start` from a terminal and look for `[Telemetry] Aptabase initialized.`, followed by `[Telemetry] Sending "app_started".` and `[Telemetry] Aptabase request finished for "app_started".`. Quit the app normally to see the session-end event and shutdown flush. If telemetry is disabled in Settings, the terminal reports that events are skipped. Repeat with the packaged build to verify the `packaged_app` runtime mode; editor and `npm start` runs report `dev_editor`. In Aptabase, open the project for app key `A-EU-1183070188` and check the Events dashboard for `app_started`, `app_session_started`, `app_session_heartbeat`, and `app_session_ended`. Allow for dashboard ingestion delay; SDK/network failures are logged in the terminal.
 
 Security issues should be reported privately where possible. Do not include real credentials, private keys, public IPs, or server logs containing secrets.
 

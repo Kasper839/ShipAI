@@ -5,6 +5,16 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("api", Object.freeze({
   connectSSH: (credentials) => ipcRenderer.invoke("ssh-connect", credentials),
   listProfiles: () => ipcRenderer.invoke("profiles:list"),
+  getSettings: () => ipcRenderer.invoke("settings:get"),
+  saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
+  pruneDockerImages: () => ipcRenderer.invoke("ssh:docker-prune-images"),
+  deployCompose: (configuration) => ipcRenderer.invoke("ssh:docker-deploy-compose", configuration),
+  onComposeLog: (listener) => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on("ssh:compose-log", handler);
+    return () => ipcRenderer.removeListener("ssh:compose-log", handler);
+  },
+  openRepository: () => ipcRenderer.invoke("app:open-repository"),
   saveProfile: (profile) => ipcRenderer.invoke("profiles:save", profile),
   deleteProfile: (id) => ipcRenderer.invoke("profiles:delete", id),
   getTelemetry: () => ipcRenderer.invoke("ssh:telemetry"),

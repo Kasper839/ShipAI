@@ -3,7 +3,10 @@
   if (!window.api) return;
 
   const $ = (id) => document.getElementById(id);
-  const t = (key, fallback) => window.shipaiI18n ? window.shipaiI18n.translate(key) : fallback;
+  const t = (key, fallback = key) => {
+    const translated = window.shipaiI18n ? window.shipaiI18n.translate(key) : key;
+    return translated === key ? fallback : translated;
+  };
   const elements = {
     temperature: $("cpu-temperature"), ramUsage: $("ram-usage"), ramTotal: $("ram-total"),
     ramProgress: $("ram-progress"),
@@ -16,6 +19,10 @@
     storageList: $("storage-list"), vramActive: $("active-vram"), vramFreeable: $("freeable-vram"),
     vramContext: $("context-overhead"), vramProgress: $("vram-progress"), flushVram: $("flush-vram"),
     cancelDownload: $("cancel-download")
+  };
+  const setComposeStatus = (key) => {
+    composeStatusKey = key;
+    $("compose-deploy-status").textContent = t(key, key);
   };
   const refreshInstalledModels = async () => {
     if (modelRequest) return modelRequest;
@@ -37,6 +44,7 @@
   const history = { cpu: [], ram: [], network: [], disk: [] };
   let refreshInFlight = false;
   let refreshTimer;
+  let dockerLogTimer;
   let modelSyncTimer;
   let hardwareSyncTimer;
   let dockerRepairTimer;
@@ -55,6 +63,18 @@
   const taskTabs = new Map();
   let activeDownloadModel = "";
   let activeDownloadJobId = "";
+  let appSettings = {
+    remoteDeploymentDirectory: "~/shipai-stacks",
+    refreshIntervalSeconds: 3,
+    viewDensity: "comfortable",
+    sshTimeoutSeconds: 10,
+    autoPullLatest: false,
+    telemetryEnabled: true
+  };
+  let composeJobId = "";
+  let composeRunning = false;
+  let composeStatusKey = "ready";
+  let settingsStatusKey = "";
   const cancelledDownloadJobs = new Set();
   let downloadProgressFrame = 0;
 
@@ -171,17 +191,29 @@
     });
   };
   const showDockerLogs = (name, output) => {
+    window.clearInterval(dockerLogTimer);
     const existing = $("docker-logs-modal");
     if (existing) existing.remove();
     const modal = document.createElement("div");
     modal.id = "docker-logs-modal";
     modal.className = "modal-backdrop";
+    modal.dataset.containerName = name;
     modal.innerHTML = '<article class="modal-card docker-logs-card" role="dialog" aria-modal="true" aria-labelledby="docker-logs-title"><button class="modal-close" type="button" aria-label="Close">×</button><h2 id="docker-logs-title"></h2><pre class="docker-logs-output"></pre></article>';
     modal.querySelector("h2").textContent = `${name} logs`;
     modal.querySelector(".docker-logs-output").textContent = output || "No logs returned.";
-    modal.querySelector(".modal-close").addEventListener("click", () => modal.remove());
-    modal.addEventListener("click", (event) => { if (event.target === modal) modal.remove(); });
+    const close = () => { window.clearInterval(dockerLogTimer); modal.remove(); };
+    modal.querySelector(".modal-close").addEventListener("click", close);
+    modal.addEventListener("click", (event) => { if (event.target === modal) close(); });
     document.body.append(modal);
+    dockerLogTimer = window.setInterval(async () => {
+      try {
+        const result = await window.api.dockerAction("logs", name);
+        if (!result.success) throw new Error(result.error || "Container logs could not be refreshed.");
+        if (modal.isConnected) modal.querySelector(".docker-logs-output").textContent = result.output || "No logs returned.";
+      } catch (error) {
+        if (modal.isConnected) modal.querySelector(".docker-logs-output").textContent = `Unable to refresh logs: ${error.message}`;
+      }
+    }, appSettings.refreshIntervalSeconds * 1000);
   };
   const dockerAction = async (button) => {
     const card = button.closest(".container-card");
@@ -620,6 +652,23 @@
     await Promise.allSettled([telemetryRequest, refreshVram()]);
     refreshInFlight = false;
   };
+  const setRefreshTimer = () => {
+    window.clearInterval(refreshTimer);
+    refreshTimer = window.setInterval(refresh, appSettings.refreshIntervalSeconds * 1000);
+    const logModal = $("docker-logs-modal");
+    if (logModal) {
+      window.clearInterval(dockerLogTimer);
+      dockerLogTimer = window.setInterval(async () => {
+        try {
+          const result = await window.api.dockerAction("logs", logModal.dataset.containerName);
+          if (!result.success) throw new Error(result.error || "Container logs could not be refreshed.");
+          if (logModal.isConnected) logModal.querySelector(".docker-logs-output").textContent = result.output || "No logs returned.";
+        } catch (error) {
+          if (logModal.isConnected) logModal.querySelector(".docker-logs-output").textContent = `Unable to refresh logs: ${error.message}`;
+        }
+      }, appSettings.refreshIntervalSeconds * 1000);
+    }
+  };
 
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[character]));
   const markdownToHtml = (value, streaming = false) => {
@@ -682,6 +731,171 @@
       finally { chatResponse.streaming = false; $("chat-send").disabled = !chatModel; $("chat-stop").hidden = true; }
     });
   };
+  const applySettings = (settings) => {
+    appSettings = { ...appSettings, ...settings };
+    $("setting-deployment-directory").value = appSettings.remoteDeploymentDirectory;
+    $("setting-refresh-interval").value = String(appSettings.refreshIntervalSeconds);
+    $("setting-density").value = appSettings.viewDensity;
+    $("setting-ssh-timeout").value = String(appSettings.sshTimeoutSeconds);
+    $("setting-auto-pull").checked = appSettings.autoPullLatest;
+    $("setting-telemetry").checked = appSettings.telemetryEnabled;
+    document.body.classList.toggle("density-compact", appSettings.viewDensity === "compact");
+    $("telemetry-save-status").textContent = t(appSettings.telemetryEnabled ? "telemetryEnabled" : "telemetryDisabled", appSettings.telemetryEnabled
+      ? "Enabled by default. Your choice is saved on this computer."
+      : "Disabled. Your choice is saved on this computer.");
+    setRefreshTimer();
+  };
+  const loadSettings = async () => {
+    try {
+      applySettings(await window.api.getSettings());
+    } catch (error) {
+      showError(error);
+    }
+  };
+  const closeComposeModal = () => {
+    if (composeRunning) return;
+    $("compose-modal").hidden = true;
+  };
+  $("open-compose-modal").addEventListener("click", () => {
+    $("compose-modal").hidden = false;
+    $("compose-stack-name").focus();
+  });
+  $("close-compose-modal").addEventListener("click", closeComposeModal);
+  $("cancel-compose").addEventListener("click", closeComposeModal);
+  $("compose-modal").addEventListener("click", (event) => {
+    if (event.target === $("compose-modal")) closeComposeModal();
+  });
+  $("compose-yaml").addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    event.preventDefault();
+    const editor = event.currentTarget;
+    const lineStart = editor.value.lastIndexOf("\n", editor.selectionStart - 1) + 1;
+    if (event.shiftKey) {
+      const indentation = editor.value.slice(lineStart).match(/^ {1,2}/)?.[0] || "";
+      if (!indentation) return;
+      editor.setRangeText("", lineStart, lineStart + indentation.length, "select");
+      editor.setSelectionRange(Math.max(lineStart, editor.selectionStart - indentation.length), Math.max(lineStart, editor.selectionEnd - indentation.length));
+      return;
+    }
+    editor.setRangeText("  ", editor.selectionStart, editor.selectionEnd, "end");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("compose-modal").hidden) closeComposeModal();
+  });
+  window.api.onComposeLog((entry) => {
+    if (!composeRunning) return;
+    if (!composeJobId) composeJobId = entry.jobId;
+    if (entry.jobId !== composeJobId) return;
+    const log = $("compose-log");
+    $("compose-log-wrap").hidden = false;
+    if (entry.data) {
+      log.append(document.createTextNode(`${entry.data}${entry.data.endsWith("\n") ? "" : "\n"}`));
+      log.scrollTop = log.scrollHeight;
+    }
+    if (entry.type === "info") setComposeStatus("uploading");
+    if (entry.type === "stdout" || entry.type === "stderr") setComposeStatus("deploying");
+    if (entry.type === "complete") setComposeStatus("complete");
+    if (entry.type === "error") setComposeStatus("failed");
+  });
+  $("compose-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (composeRunning) return;
+    const stackName = $("compose-stack-name").value.trim();
+    const composeYaml = $("compose-yaml").value;
+    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(stackName)) {
+      showError(new Error(t("composeNameError", "Enter a valid Compose project name (lowercase letters, numbers, underscores, and hyphens).")));
+      return;
+    }
+    if (!composeYaml.trim() || new TextEncoder().encode(composeYaml).length > 512 * 1024) {
+      showError(new Error(t("composeYamlError", "Compose YAML must contain up to 512 KB of content.")));
+      return;
+    }
+    composeRunning = true;
+    composeJobId = "";
+    $("compose-log").textContent = "";
+    $("compose-log-wrap").hidden = false;
+    setComposeStatus("uploading");
+    $("deploy-compose").disabled = true;
+    $("cancel-compose").disabled = true;
+    $("close-compose-modal").disabled = true;
+    try {
+      const result = await window.api.deployCompose({ stackName, composeYaml });
+      composeJobId = result.jobId;
+      if (!result.success) throw new Error("Compose deployment did not complete successfully.");
+      if (composeStatusKey !== "complete") {
+        $("compose-log").append(document.createTextNode(t("composeSuccess", "{stack} deployed.").replace("{stack}", stackName) + "\n"));
+      }
+      setComposeStatus("complete");
+      showToast(t("composeSuccess", "{stack} deployed.").replace("{stack}", stackName));
+      await refresh();
+    } catch (error) {
+      setComposeStatus("failed");
+      $("compose-log").append(document.createTextNode(`${error.message}\n`));
+      showError(error);
+    } finally {
+      composeRunning = false;
+      $("deploy-compose").disabled = false;
+      $("cancel-compose").disabled = false;
+      $("close-compose-modal").disabled = false;
+    }
+  });
+  $("settings-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const updates = {
+      remoteDeploymentDirectory: $("setting-deployment-directory").value.trim(),
+      refreshIntervalSeconds: Number($("setting-refresh-interval").value),
+      viewDensity: $("setting-density").value,
+      sshTimeoutSeconds: Number($("setting-ssh-timeout").value),
+      autoPullLatest: $("setting-auto-pull").checked
+    };
+    const status = $("settings-save-status");
+    try {
+      const settings = await window.api.saveSettings(updates);
+      applySettings(settings);
+      settingsStatusKey = "settingsSaved";
+      status.textContent = t(settingsStatusKey, "Settings saved.");
+    } catch (error) {
+      status.textContent = "";
+      showError(error);
+    }
+  });
+  $("setting-telemetry").addEventListener("change", async (event) => {
+    const toggle = event.currentTarget;
+    toggle.disabled = true;
+    try {
+      const settings = await window.api.saveSettings({ telemetryEnabled: toggle.checked });
+      appSettings = { ...appSettings, ...settings };
+      $("telemetry-save-status").textContent = t(settings.telemetryEnabled ? "telemetryEnabled" : "telemetryDisabled", settings.telemetryEnabled
+        ? "Enabled by default. Your choice is saved on this computer."
+        : "Disabled. Your choice is saved on this computer.");
+    } catch (error) {
+      toggle.checked = !toggle.checked;
+      showError(error);
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  $("prune-images").addEventListener("click", async (event) => {
+    if (!window.confirm(t("pruneConfirm", "Remove all unused Docker images from the connected host? Images used by containers will be kept."))) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await window.api.pruneDockerImages();
+      if (!result.success) throw new Error(result.error || "Unused Docker images could not be pruned.");
+      showToast(result.output || t("pruneSuccess", "Unused Docker images pruned."));
+    } catch (error) {
+      showError(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("open-repository").addEventListener("click", async () => {
+    try {
+      await window.api.openRepository();
+    } catch (error) {
+      showError(error);
+    }
+  });
   $("dashboard-tabs").addEventListener("click", (event) => {
     const tab = event.target.closest("[data-dashboard-tab]");
     if (!tab || event.target.closest(".temporary-tab-close")) return;
@@ -704,7 +918,14 @@
   $("restart-server").addEventListener("click", () => requestPowerAction("restart", "reboot"));
   $("shutdown-server").addEventListener("click", () => requestPowerAction("shutdown", "shutdown"));
   $("start-chat")?.addEventListener("click", () => { $("chat-panel").hidden = false; $("chat-prompt").focus(); });
-  window.addEventListener("shipai:language-changed", () => { populateChatModels(); if (catalogue.length) renderCatalogue(); });
+  window.addEventListener("shipai:language-changed", () => {
+    populateChatModels();
+    if (catalogue.length) renderCatalogue();
+    if (cachedTelemetry?.docker) renderDockerStatus(cachedTelemetry.docker);
+    $("telemetry-save-status").textContent = t(appSettings.telemetryEnabled ? "telemetryEnabled" : "telemetryDisabled", "Your choice is saved on this computer.");
+    if (settingsStatusKey) $("settings-save-status").textContent = t(settingsStatusKey, "Settings saved.");
+    setComposeStatus(composeStatusKey);
+  });
   const onPullProgress = (data) => {
     const percent = Math.max(0, Math.min(100, Number(data.percent)));
     if (!Number.isFinite(percent)) return;
@@ -750,7 +971,7 @@
       if (layout) layout.hidden = false;
       elements.error.hidden = true;
       window.clearInterval(refreshTimer); window.clearInterval(modelSyncTimer); window.clearInterval(hardwareSyncTimer);
-      refreshTimer = window.setInterval(refresh, 3000);
+      setRefreshTimer();
       modelSyncTimer = window.setInterval(() => { void refreshInstalledModels(); }, 10000);
       hardwareSyncTimer = window.setInterval(() => { void updateHardwareStatus(); }, 10000);
       void refresh();
@@ -761,6 +982,6 @@
     if (lostView) lostView.hidden = false;
   });
   $("reconnect-button")?.addEventListener("click", async () => { $("reconnect-button").disabled = true; try { await window.api.reconnect(); } catch (error) { showError(error); } finally { $("reconnect-button").disabled = false; } });
-  elements.cancelDownload?.addEventListener("click", async () => { const cancelledJobId = activeDownloadJobId; if (!cancelledJobId) return; cancelledDownloadJobs.add(cancelledJobId); const cancelledModel = activeDownloadModel; activeDownloadJobId = ""; const panel = $("model-progress"); panel.hidden = true; panel.dataset.active = "false"; elements.cancelDownload.hidden = true; elements.cancelDownload.disabled = true; const task = [...taskTabs.values()].find((item) => item.jobId === cancelledJobId); if (task) taskTabs.delete(task.taskId); try { await window.api.cancelOllamaPull(cancelledJobId); } catch { } showToast(`${cancelledModel || "Model"} download cancelled.`);   }); setDashboardTab("overview"); initializeChat(); loadCatalogue(); void updateHardwareStatus(); void refresh(); void refreshInstalledModels(); refreshTimer = window.setInterval(refresh, 3000); modelSyncTimer = window.setInterval(() => { void refreshInstalledModels(); }, 10000); hardwareSyncTimer = window.setInterval(() => { void updateHardwareStatus(); }, 10000);
+  elements.cancelDownload?.addEventListener("click", async () => { const cancelledJobId = activeDownloadJobId; if (!cancelledJobId) return; cancelledDownloadJobs.add(cancelledJobId); const cancelledModel = activeDownloadModel; activeDownloadJobId = ""; const panel = $("model-progress"); panel.hidden = true; panel.dataset.active = "false"; elements.cancelDownload.hidden = true; elements.cancelDownload.disabled = true; const task = [...taskTabs.values()].find((item) => item.jobId === cancelledJobId); if (task) taskTabs.delete(task.taskId); try { await window.api.cancelOllamaPull(cancelledJobId); } catch { } showToast(`${cancelledModel || "Model"} download cancelled.`);   }); setDashboardTab("overview"); initializeChat(); loadCatalogue(); void loadSettings(); void updateHardwareStatus(); void refresh(); void refreshInstalledModels(); setRefreshTimer(); modelSyncTimer = window.setInterval(() => { void refreshInstalledModels(); }, 10000); hardwareSyncTimer = window.setInterval(() => { void updateHardwareStatus(); }, 10000);
   elements.disconnect.addEventListener("click", async () => { window.clearInterval(refreshTimer); window.clearInterval(modelSyncTimer); await window.api.disconnect(); window.location.assign("index.html"); });
 })();

@@ -6,15 +6,14 @@
     <meta name="theme-color" content="#0b0f14" />
     <title>ShipAI | Command center</title>
     <link rel="stylesheet" href="css/style.css" />
+    <script src="js/locale-overrides.js" defer></script>
     <script src="js/i18n.js" defer></script>
     <script src="js/renderer-dashboard.js" defer></script>
   </head>
   <body class="app-body">
     <header class="topbar dashboard-topbar">
       <a class="brand" href="dashboard.html" aria-label="ShipAI command center">
-        <span class="brand-mark brand-mark--ship" aria-hidden="true">
-          <svg viewBox="0 0 32 32" role="img"><path d="M5 18.5 9.5 9h13l4.5 9.5-4 4.5H9z"/><path d="M9.5 9 16 14l6.5-5M8 18.5h16M12 23v3m8-3v3"/></svg>
-        </span>
+        <span class="brand-mark brand-mark--ship" aria-hidden="true"><img src="assets/shipai-logo.svg" alt=""></span>
         <span class="brand-lockup"><span class="brand-name">ShipAI</span><span class="brand-caption">PRIVATE AI CONTROL</span></span>
       </a>
       <div class="topbar-context">
@@ -41,6 +40,10 @@
         <button class="dashboard-tab" type="button" data-dashboard-tab="ai-chat" aria-selected="false">
           <svg class="sidebar-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-3-.5L4 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg>
           <span class="i18n-label">AI Chat</span>
+        </button>
+        <button class="dashboard-tab" type="button" data-dashboard-tab="settings" aria-selected="false">
+          <svg class="sidebar-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.7 7.7 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a7.7 7.7 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7.5 7.5 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a7.7 7.7 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a7.7 7.7 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7.5 7.5 0 0 1 0 1.7Z"/></svg>
+          <span class="i18n-label" data-i18n="settingsNav">Settings</span>
         </button>
       </nav>
       <div class="dashboard-actions">
@@ -167,7 +170,7 @@
               <h2 id="docker-title">Docker containers</h2>
               <p>Manage the containers on the connected host.</p>
             </div>
-            <div class="docker-panel-actions"><span id="container-count" class="updated-label">Waiting for telemetry</span></div>
+            <div class="docker-panel-actions"><span id="container-count" class="updated-label">Waiting for telemetry</span><button id="open-compose-modal" class="button button-primary" type="button" data-i18n="deployCustomYaml">Deploy Custom YAML</button></div>
           </div>
           <div id="docker-presets" class="docker-presets" aria-label="Container templates">
             <article class="docker-preset-card"><div><h3>Ollama Local</h3><p class="docker-preset-purpose">K čemu: lokální API pro modely Ollama.</p><p class="docker-preset-connect">Připojení: <code>http://localhost:11434</code></p><p class="docker-preset-example">Příklad: <code>curl http://localhost:11434/api/tags</code></p></div><button class="button button-primary button-small" type="button" data-docker-preset="ollama">Spustit</button></article>
@@ -199,7 +202,52 @@
           </div>
         </section>
       </div>
+      <div class="dashboard-view settings-view" data-dashboard-view="settings" hidden>
+        <header class="settings-heading">
+          <div class="section-kicker" data-i18n="settingsEyebrow">PREFERENCES</div>
+          <h1 data-i18n="settingsTitle">Settings</h1>
+          <p data-i18n="settingsIntro">Personalize your workspace and deployment defaults.</p>
+        </header>
+        <form id="settings-form" class="settings-grid">
+          <section class="panel settings-card" aria-labelledby="settings-general-title">
+            <div class="settings-card-heading"><span class="settings-card-icon">01</span><div><h2 id="settings-general-title" data-i18n="settingsGeneralTitle">General &amp; Appearance</h2><p data-i18n="settingsGeneralDescription">Choose where stacks live and how the dashboard feels.</p></div></div>
+            <label class="settings-field" for="setting-deployment-directory"><span data-i18n="settingDeploymentDirectory">Default remote deployment directory</span><input id="setting-deployment-directory" name="remoteDeploymentDirectory" type="text" maxlength="200" value="~/shipai-stacks" required><small data-i18n="settingDeploymentDirectoryHelp">Use a Linux absolute path or a path relative to the connected user's home directory.</small></label>
+            <div class="settings-fields-row">
+              <label class="settings-field" for="setting-refresh-interval"><span data-i18n="settingAutoRefresh">Auto-refresh interval</span><select id="setting-refresh-interval" name="refreshIntervalSeconds"><option value="1" data-i18n="oneSecond">1 second</option><option value="3" data-i18n="threeSeconds">3 seconds</option><option value="5" data-i18n="fiveSeconds">5 seconds</option><option value="10" data-i18n="tenSeconds">10 seconds</option><option value="30" data-i18n="thirtySeconds">30 seconds</option></select></label>
+              <label class="settings-field" for="setting-density"><span data-i18n="settingViewDensity">View density</span><select id="setting-density" name="viewDensity"><option value="comfortable" data-i18n="comfortable">Comfortable</option><option value="compact" data-i18n="compact">Compact</option></select></label>
+            </div>
+          </section>
+          <section class="panel settings-card" aria-labelledby="settings-deployment-title">
+            <div class="settings-card-heading"><span class="settings-card-icon">02</span><div><h2 id="settings-deployment-title" data-i18n="settingsSSHTitle">SSH &amp; Deployment Defaults</h2><p data-i18n="settingsSSHDescription">Set connection behavior and Docker image preferences.</p></div></div>
+            <label class="settings-field settings-field--short" for="setting-ssh-timeout"><span data-i18n="settingSSHTimeout">Default SSH connection timeout</span><div class="settings-input-suffix"><input id="setting-ssh-timeout" name="sshTimeoutSeconds" type="number" min="5" max="120" step="1" required><span data-i18n="seconds">seconds</span></div><small data-i18n="settingTimeoutHelp">Applied to the next SSH connection.</small></label>
+            <label class="settings-switch-row" for="setting-auto-pull"><span><strong data-i18n="settingAutoPull">Auto-pull latest images before deploy</strong><small data-i18n="settingAutoPullHelp">Refresh image tags before starting catalogue services and custom Compose stacks.</small></span><input id="setting-auto-pull" name="autoPullLatest" type="checkbox"><span class="settings-switch" aria-hidden="true"></span></label>
+            <div class="settings-prune-row"><div><strong data-i18n="settingPruneTitle">Reclaim image storage</strong><small data-i18n="settingPruneHelp">Remove unused Docker images from the connected host.</small></div><button id="prune-images" class="button button-secondary" type="button" data-i18n="pruneImagesButton">Prune unused images</button></div>
+          </section>
+          <section class="panel settings-card settings-card--privacy" aria-labelledby="settings-privacy-title">
+            <div class="settings-card-heading"><span class="settings-card-icon">03</span><div><h2 id="settings-privacy-title" data-i18n="settingsPrivacyTitle">Privacy &amp; Telemetry</h2><p data-i18n="settingsPrivacyDescription">You control whether anonymous product analytics are sent.</p></div></div>
+            <label class="settings-switch-row" for="setting-telemetry"><span><strong data-i18n="telemetryTitle">Anonymous Usage Telemetry</strong><small data-i18n="telemetryDescription">Helps improve ShipAI by sending anonymous session counts, app version, and runtime mode (packaged vs. source). Zero IP addresses, hostnames, or server credentials are ever collected.</small></span><input id="setting-telemetry" name="telemetryEnabled" type="checkbox" checked><span class="settings-switch" aria-hidden="true"></span></label>
+            <p id="telemetry-save-status" class="settings-save-status" role="status" aria-live="polite">Enabled by default. Your choice is saved on this computer.</p>
+          </section>
+          <section class="panel settings-card settings-card--about" aria-labelledby="settings-about-title">
+            <div class="settings-card-heading"><span class="settings-card-icon">04</span><div><h2 id="settings-about-title" data-i18n="settingsAboutTitle">About ShipAI</h2><p data-i18n="settingsAboutDescription">Private infrastructure control, from your desktop.</p></div></div>
+            <div class="about-brand"><img src="assets/shipai-logo.svg" alt="ShipAI logo" data-i18n-alt="logoAlt"><div><strong>ShipAI</strong><span><span data-i18n="versionLabel">Version</span> v1.6.0</span></div></div>
+            <button id="open-repository" class="repository-link" type="button"><span data-i18n="githubLink">View ShipAI on GitHub</span> <span aria-hidden="true">↗</span></button>
+          </section>
+          <div class="settings-form-actions"><span id="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit" data-i18n="saveSettings">Save Settings</button></div>
+        </form>
+      </div>
     </main>
+    <div id="compose-modal" class="modal-backdrop compose-modal" hidden>
+      <section class="modal-card compose-card" role="dialog" aria-modal="true" aria-labelledby="compose-title">
+        <header class="compose-header"><div><div class="section-kicker" data-i18n="composeEyebrow">DOCKER COMPOSE</div><h2 id="compose-title" data-i18n="composeTitle">Deploy a custom stack</h2><p data-i18n="composeDescription">Ship your Compose file directly to the connected server over SSH.</p></div><button id="close-compose-modal" class="modal-close" type="button" data-i18n-aria-label="closeDialog" aria-label="Close">×</button></header>
+        <form id="compose-form" class="compose-form">
+          <label class="settings-field" for="compose-stack-name"><span data-i18n="composeStackName">Stack / Project Name</span><input id="compose-stack-name" type="text" maxlength="63" pattern="[a-z0-9][a-z0-9_-]*" placeholder="my-service" autocomplete="off" required><small data-i18n="composeStackNameHelp">Starts with a lowercase letter or number; lowercase letters, numbers, underscores, and hyphens only.</small></label>
+          <label class="settings-field" for="compose-yaml"><span data-i18n="composeYaml">Docker Compose YAML</span><textarea id="compose-yaml" rows="14" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="services:&#10;  web:&#10;    image: nginx:alpine&#10;    ports:&#10;      - &quot;8080:80&quot;&#10;    restart: unless-stopped" required></textarea><small><span data-i18n="composeYamlHelp">Saved remotely as docker-compose.yml in your configured deployment directory.</span></small></label>
+          <div id="compose-log-wrap" class="compose-log-wrap" hidden><div class="compose-log-heading"><strong data-i18n="composeOutput">Deployment output</strong><span id="compose-deploy-status" data-i18n="ready">Ready</span></div><pre id="compose-log" class="compose-log" role="log" aria-live="polite"></pre></div>
+          <div class="compose-actions"><button id="cancel-compose" class="button button-secondary" type="button" data-i18n="cancel">Cancel</button><button id="deploy-compose" class="button button-primary" type="submit" data-i18n="deployStack">Deploy Stack</button></div>
+        </form>
+      </section>
+    </div>
     <div id="dashboard-toast" class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

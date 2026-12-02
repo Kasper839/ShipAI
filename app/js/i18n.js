@@ -28,6 +28,9 @@
     sv: { stats: "Serverstatistik", install: "Installation och AI-modeller", disconnect: "Koppla från", refresh: "Uppdatera data", deploy: "Installera", checking: "Kontrollerar hårdvara", insufficient: "Otillräckligt RAM" }
   };
   Object.entries(extraLanguages).forEach(([code, values]) => { translations[code] = { ...base, ...values }; });
+  Object.entries(window.shipaiLocaleOverrides || {}).forEach(([code, values]) => {
+    translations[code] = { ...translations[code], ...values };
+  });
   Object.assign(translations.en, {
     language: "Language", infrastructure: "Infrastructure operations", dashboardSections: "Dashboard sections",
     restart: "Restart server", shutdown: "Shutdown server", modelProgress: "Model download progress",
@@ -88,6 +91,7 @@
     });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => { element.placeholder = translate(element.dataset.i18nPlaceholder); });
     document.querySelectorAll("[data-i18n-title]").forEach((element) => { element.title = translate(element.dataset.i18nTitle); });
+    document.querySelectorAll("[data-i18n-alt]").forEach((element) => { element.alt = translate(element.dataset.i18nAlt); });
     document.querySelectorAll("[data-i18n-aria-label]").forEach((element) => { element.setAttribute("aria-label", translate(element.dataset.i18nAriaLabel)); });
     const selector = document.getElementById("language-select");
     if (selector) selector.value = language;

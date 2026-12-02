@@ -11,6 +11,15 @@
   let profiles = [];
   let selectedProfile = null;
   const t = (key, fallback) => window.shipaiI18n ? window.shipaiI18n.translate(key) : fallback;
+  const updatePasswordToggles = () => {
+    document.querySelectorAll("[data-password-toggle]").forEach((toggle) => {
+      const input = $(toggle.dataset.passwordToggle);
+      if (!input) return;
+      const visible = input.type === "text";
+      toggle.textContent = t(visible ? "hide" : "show", visible ? "Hide" : "Show");
+      toggle.setAttribute("aria-label", t(visible ? "hidePassword" : "showPassword", visible ? "Hide password" : "Show password"));
+    });
+  };
 
   document.querySelectorAll("[data-password-toggle]").forEach((toggle) => {
     const input = $(toggle.dataset.passwordToggle);
@@ -18,11 +27,13 @@
     toggle.addEventListener("click", () => {
       const visible = input.type === "text";
       input.type = visible ? "password" : "text";
-      toggle.textContent = visible ? "Show" : "Hide";
-      toggle.setAttribute("aria-label", visible ? "Show password" : "Hide password");
+      toggle.textContent = t(visible ? "show" : "hide", visible ? "Show" : "Hide");
+      toggle.setAttribute("aria-label", t(visible ? "showPassword" : "hidePassword", visible ? "Show password" : "Hide password"));
       toggle.setAttribute("aria-pressed", String(!visible));
     });
   });
+  updatePasswordToggles();
+  window.addEventListener("shipai:language-changed", updatePasswordToggles);
 
   const setError = (name, value = "") => {
     const field = $(name);

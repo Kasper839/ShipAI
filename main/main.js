@@ -2,16 +2,31 @@
 
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, Notification, ipcMain } = require("electron");
-const { Client } = require("ssh2");
+const { app, BrowserWindow, Notification, ipcMain, shell } = require("electron");
 const { initialize: initializeAptabase, trackEvent } = require("@aptabase/electron/main");
+
+console.log("[Telemetry] Initializing Aptabase.");
+const aptabaseInitialization = initializeAptabase("A-EU-1183070188")
+  .then(() => {
+    console.log("[Telemetry] Aptabase initialized.");
+    return true;
+  })
+  .catch((error) => {
+    console.error("[Telemetry] Aptabase initialization failed:", error instanceof Error ? error.message : String(error));
+    return false;
+  });
+
+const { Client } = require("ssh2");
 const { SshManager } = require("./sshManager");
 const profileStore = require("./profileStore");
+const settingsStore = require("./settingsStore");
 const dockerInitScript = fs.readFileSync(path.join(__dirname, "docker-init.sh"), "utf8");
 
-const aptabaseInitialization = initializeAptabase("A-EU-1183070188").catch((error) => {
-  console.warn("[Telemetry] Aptabase initialization failed:", error instanceof Error ? error.message : String(error));
-});
+let telemetryEnabled = true;
+const pendingTelemetry = new Set();
+let allowQuitAfterTelemetry = false;
+let telemetryQuitPending = false;
+let telemetrySessionTimer = null;
 
 let mainWindow;
 let sshClient = null;
@@ -36,12 +51,43 @@ const sendToRenderer = (channel, payload) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 };
 
-const trackTelemetry = (event, properties = {}) => {
-  void aptabaseInitialization
-    .then(() => trackEvent(event, properties))
-    .catch((error) => {
-      console.warn("[Telemetry] Aptabase event failed:", error instanceof Error ? error.message : String(error));
-    });
+const trackTelemetry = (event) => {
+  if (!telemetryEnabled) {
+    console.log(`[Telemetry] Skipping "${event}" because telemetry is disabled.`);
+    return Promise.resolve(false);
+  }
+  const send = aptabaseInitialization.then(async (initialized) => {
+    if (!initialized || !telemetryEnabled) return false;
+    const properties = {
+      app_version: app.getVersion(),
+      platform: process.platform,
+      run_mode: app.isPackaged ? "packaged_app" : "dev_editor"
+    };
+    console.log(`[Telemetry] Sending "${event}".`, properties);
+    await trackEvent(event, properties);
+    console.log(`[Telemetry] Aptabase request finished for "${event}".`);
+    return true;
+  }).catch((error) => {
+    console.error(`[Telemetry] Event "${event}" failed:`, error instanceof Error ? error.message : String(error));
+    return false;
+  });
+  pendingTelemetry.add(send);
+  void send.then(() => pendingTelemetry.delete(send));
+  return send;
+};
+
+const setTelemetryEnabled = (enabled) => {
+  telemetryEnabled = enabled;
+  if (telemetrySessionTimer) {
+    clearInterval(telemetrySessionTimer);
+    telemetrySessionTimer = null;
+  }
+  if (telemetryEnabled) {
+    telemetrySessionTimer = setInterval(() => {
+      void trackTelemetry("app_session_heartbeat");
+    }, 15 * 60 * 1000);
+    telemetrySessionTimer.unref();
+  }
 };
 
 const getGithubStats = async () => {
@@ -76,7 +122,7 @@ const connectionError = (error) => {
   const messages = {
     ECONNREFUSED: "Connection refused. Verify the SSH service and port.",
     ECONNRESET: "The server closed the SSH connection.",
-    ETIMEDOUT: "The server did not respond within 10 seconds.",
+    ETIMEDOUT: `The server did not respond within ${settingsStore.getSettings().sshTimeoutSeconds} seconds.`,
     ENOTFOUND: "The host could not be found. Check the IP address or hostname.",
     EHOSTUNREACH: "The host is unreachable from this computer.",
     EAI_AGAIN: "The host name could not be resolved. Try again."
@@ -314,13 +360,14 @@ const connectSsh = (credentials, options = {}) => new Promise((resolve, reject) 
       scheduleReconnect();
     }
   });
-  timeoutId = setTimeout(() => fail(new Error("SSH connection timed out after 10 seconds.")), 10000);
+  const timeoutMs = settingsStore.getSettings().sshTimeoutSeconds * 1000;
+  timeoutId = setTimeout(() => fail(new Error(`SSH connection timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`)), timeoutMs);
 
   const auth = {
     host: credentials.host,
     port: credentials.port,
     username: credentials.username,
-    readyTimeout: 10000,
+    readyTimeout: timeoutMs,
     tryKeyboard: false
   };
   auth.password = credentials.password;
@@ -910,7 +957,7 @@ const startDeployment = async (sender, command, jobId, sudoPassword = "") => {
     const success = result.code === 0;
     const message = success ? "Model is ready." : result.stderr || "Model download failed.";
     sendProgress({ state: success ? "complete" : "error", percent: success ? 100 : Math.max(0, lastPercent), message });
-    if (success) trackTelemetry("model_loaded", { model: command.model });
+    if (success) trackTelemetry("model_loaded");
     notifyModelDownload(success, message);
     activeModelDownloads.delete(jobId);
   }
@@ -972,6 +1019,16 @@ ipcMain.handle("ssh-connect", async (_event, rawCredentials) => {
 ipcMain.handle("profiles:list", () => profileStore.listProfiles());
 ipcMain.handle("profiles:save", (_event, profile) => profileStore.saveProfile(profile));
 ipcMain.handle("profiles:delete", (_event, id) => profileStore.deleteProfile(id));
+ipcMain.handle("settings:get", () => settingsStore.getSettings());
+ipcMain.handle("settings:save", (_event, updates) => {
+  const settings = settingsStore.saveSettings(updates);
+  setTelemetryEnabled(settings.telemetryEnabled);
+  return settings;
+});
+ipcMain.handle("app:open-repository", async () => {
+  await shell.openExternal("https://github.com/Kasper839/ShipAI");
+  return true;
+});
 ipcMain.handle("get-github-stats", () => getGithubStats());
 
 ipcMain.handle("ssh:telemetry", async () => getTelemetry());
@@ -1168,7 +1225,7 @@ ipcMain.handle("ollama:pull-model", async (event, model) => {
   if (result.code !== 0) throw new Error(result.stderr || "Ollama model pull failed.");
   sendProgress({ model, status: "success", completed: 1, total: 1, percent: 100, speedMbps: 0, etaSeconds: 0, sizeBytes: 1 });
   remoteStatusCache.expiresAt = 0;
-  trackTelemetry("model_loaded", { model });
+  trackTelemetry("model_loaded");
   return { model, completed: true };
 });
 
@@ -1259,7 +1316,73 @@ ipcMain.handle("ssh:docker-launch-preset", async (_event, preset) => {
   if (typeof preset !== "string" || !Object.hasOwn(dockerPresets, preset)) {
     return { success: false, error: "Unknown Docker preset.", attempts: [] };
   }
-  return createDockerContainer(dockerPresets[preset], true);
+  const configuration = dockerPresets[preset];
+  if (settingsStore.getSettings().autoPullLatest) {
+    const pulled = await executeDockerAttempts([
+      dockerCommand(`pull ${shellQuote(configuration.image)}`),
+      `sudo -n docker pull ${shellQuote(configuration.image)}`
+    ], 600000);
+    if (!pulled.success) return { ...pulled, error: `Latest image could not be pulled: ${pulled.error}` };
+  }
+  return createDockerContainer(configuration, true);
+});
+
+const remoteDirectoryExpression = (directory) => {
+  if (!settingsStore.validRemoteDirectory(directory)) {
+    throw new Error("Deployment directory must be a home-relative or absolute Linux path without traversal segments.");
+  }
+  if (!directory.startsWith("~")) return shellQuote(directory);
+  const segments = directory.replace(/^~\/?/, "").split("/").filter(Boolean);
+  return segments.length ? `"$HOME"/${segments.map(shellQuote).join("/")}` : '"$HOME"';
+};
+
+ipcMain.handle("ssh:docker-deploy-compose", async (event, configuration) => {
+  const stackName = typeof configuration?.stackName === "string" ? configuration.stackName.trim() : "";
+  const composeYaml = typeof configuration?.composeYaml === "string" ? configuration.composeYaml : "";
+  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(stackName)) {
+    throw new Error("Stack name must start with a lowercase letter or number and contain only lowercase letters, numbers, underscores, or hyphens.");
+  }
+  if (!composeYaml.trim() || Buffer.byteLength(composeYaml, "utf8") > 512 * 1024) {
+    throw new Error("Compose YAML must contain up to 512 KB of content.");
+  }
+
+  const settings = settingsStore.getSettings();
+  const stackDirectory = `${remoteDirectoryExpression(settings.remoteDeploymentDirectory)}/${shellQuote(stackName)}`;
+  const composeFile = `${stackDirectory}/'docker-compose.yml'`;
+  const pullOption = settings.autoPullLatest ? " --pull always" : "";
+  const command = `mkdir -p -- ${stackDirectory} && cat > ${composeFile} && ${dockerCommand(`compose --project-name ${shellQuote(stackName)} -f ${composeFile} up -d${pullOption}`)}`;
+  const jobId = `compose-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const send = (type, data) => {
+    if (!event.sender.isDestroyed()) event.sender.send("ssh:compose-log", { jobId, type, data });
+  };
+
+  send("info", `Uploading ${stackName}/docker-compose.yml to ${settings.remoteDeploymentDirectory}`);
+  try {
+    const result = await sshManager.execute(command, {
+      timeoutMs: 900000,
+      input: composeYaml,
+      endInput: true,
+      requestId: jobId,
+      onStdout: (data) => send("stdout", data),
+      onStderr: (data) => send("stderr", data)
+    });
+    if (result.code !== 0) throw new Error(result.stderr || `Docker Compose exited with status ${result.code}.`);
+    remoteStatusCache.expiresAt = 0;
+    send("complete", `${stackName} deployed successfully.`);
+    return { jobId, success: true };
+  } catch (error) {
+    send("error", error.message || "Compose deployment failed.");
+    throw error;
+  }
+});
+
+ipcMain.handle("ssh:docker-prune-images", async () => {
+  const result = await executeDockerAttempts([
+    dockerCommand("image prune -f"),
+    "sudo -n docker image prune -f"
+  ], 120000, false);
+  if (result.success) remoteStatusCache.expiresAt = 0;
+  return result;
 });
 
 ipcMain.handle("ssh:docker-update", async (_event, configuration) => {
@@ -1303,7 +1426,9 @@ ipcMain.handle("ssh:disconnect", () => {
 });
 
 app.whenReady().then(() => {
-  trackTelemetry("app_launched");
+  setTelemetryEnabled(settingsStore.getSettings().telemetryEnabled);
+  void trackTelemetry("app_started");
+  void trackTelemetry("app_session_started");
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1318,6 +1443,32 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
   closeSshConnection();
+  if (allowQuitAfterTelemetry) return;
+  event.preventDefault();
+  if (telemetryQuitPending) return;
+  telemetryQuitPending = true;
+  if (telemetrySessionTimer) {
+    clearInterval(telemetrySessionTimer);
+    telemetrySessionTimer = null;
+  }
+  const shutdownEvents = Promise.all([
+    ...pendingTelemetry,
+    trackTelemetry("app_session_ended")
+  ]);
+  let timeoutId;
+  void Promise.race([
+    shutdownEvents,
+    new Promise((resolve) => {
+      timeoutId = setTimeout(() => {
+        console.error("[Telemetry] Timed out waiting for Aptabase events; continuing shutdown.");
+        resolve();
+      }, 5000);
+    })
+  ]).finally(() => {
+    clearTimeout(timeoutId);
+    allowQuitAfterTelemetry = true;
+    app.quit();
+  });
 });

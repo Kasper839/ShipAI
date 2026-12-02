@@ -21,7 +21,7 @@ class SshManager {
     this.sudoPassword = password;
   }
 
-  execute(command, { timeoutMs = 10000, input = "", onStdout, onStderr, requestId } = {}) {
+  execute(command, { timeoutMs = 10000, input = "", endInput = false, onStdout, onStderr, requestId } = {}) {
     return new Promise((resolve, reject) => {
       const client = this.getClient();
       if (!client) {
@@ -70,7 +70,8 @@ class SshManager {
             stderr: stderr.trim()
             });
           });
-          if (input) stream.write(input);
+          if (endInput) stream.end(input);
+          else if (input) stream.write(input);
         });
       } catch (error) {
         fail(error);
