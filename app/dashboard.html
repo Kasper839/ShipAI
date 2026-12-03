@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0f14" />
+    <meta name="theme-color" content="#0B0D10" />
     <title>ShipAI | Command center</title>
     <link rel="stylesheet" href="css/style.css" />
     <script src="js/locale-overrides.js" defer></script>
@@ -59,6 +59,12 @@
     </aside>
 
     <main class="dashboard-layout">
+      <section id="server-vitals" class="server-vitals" aria-label="Remote server vitals" hidden>
+        <div class="vital-item"><span class="vital-label">CPU</span><strong id="vital-cpu" class="vital-value">—</strong></div>
+        <div class="vital-item"><span class="vital-label">RAM</span><strong id="vital-ram" class="vital-value">—</strong></div>
+        <div class="vital-item"><span class="vital-label">Disk <code>/</code></span><strong id="vital-disk" class="vital-value">—</strong></div>
+        <span class="vitals-live"><span class="status-dot status-dot--success" aria-hidden="true"></span>Live</span>
+      </section>
       <section id="connection-lost-view" class="connection-lost-view" hidden aria-labelledby="connection-lost-title">
         <h1 id="connection-lost-title">Connection lost</h1>
         <p>The SSH connection to the server was closed.</p>
@@ -97,23 +103,18 @@
       <div class="dashboard-view is-active" data-dashboard-view="overview">
         <section class="command-hero" aria-labelledby="command-title">
           <div class="command-hero-copy">
-            <div class="eyebrow"><span class="signal-dot" aria-hidden="true"></span> YOUR SERVER AT A GLANCE</div>
-            <h1 id="command-title">A clear view<br><em>of your server.</em></h1>
-            <p>See what is running, what needs attention and how much room is left — all in one calm workspace.</p>
+            <div class="eyebrow"><span class="signal-dot" aria-hidden="true"></span> SERVER WORKSPACE</div>
+            <h1 id="command-title">Infrastructure overview</h1>
+            <p>Monitor capacity, inspect services, and manage your remote host.</p>
             <div class="hero-actions">
               <button class="button button-primary" type="button" data-dashboard-tab="ai-chat">Open chat</button>
             </div>
           </div>
-          <div class="hero-orbit" aria-hidden="true">
-            <div class="orbit-ring orbit-ring--outer"></div><div class="orbit-ring orbit-ring--inner"></div>
-            <div class="orbit-core"><span>SHIP</span><strong>AI</strong></div>
-            <span class="orbit-node orbit-node--one"></span><span class="orbit-node orbit-node--two"></span><span class="orbit-node orbit-node--three"></span>
-          </div>
         </section>
         <section class="capacity-strip" aria-label="Live capacity">
-          <article class="capacity-card capacity-card--ram"><div class="capacity-icon">◒</div><div class="capacity-copy"><span>System RAM</span><strong id="capacity-ram-value">—</strong></div><div class="capacity-meter"><span id="capacity-ram-meter"></span></div><small id="capacity-ram-meta">Awaiting telemetry</small></article>
-          <article class="capacity-card capacity-card--vram"><div class="capacity-icon">✦</div><div class="capacity-copy"><span>GPU / VRAM</span><strong id="capacity-vram-value">—</strong></div><div class="capacity-meter"><span id="capacity-vram-meter"></span></div><small id="capacity-vram-meta">Ollama capacity</small></article>
-          <article class="capacity-card capacity-card--docker"><div class="capacity-icon">▦</div><div class="capacity-copy"><span>Docker runtime</span><strong id="capacity-docker-value">Syncing</strong></div><div class="capacity-status"><span class="status-dot status-dot--success"></span><small id="capacity-docker-meta">Checking environment</small></div></article>
+          <article class="capacity-card capacity-card--ram"><div class="capacity-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4m4-4v4m4-4v4m4-4v4M7 3v3m5-3v3m5-3v3M7 18v3m5-3v3m5-3v3"/></svg></div><div class="capacity-copy"><span>System RAM</span><strong id="capacity-ram-value">—</strong></div><div class="capacity-meter"><span id="capacity-ram-meter"></span></div><small id="capacity-ram-meta">Awaiting telemetry</small></article>
+          <article class="capacity-card capacity-card--vram"><div class="capacity-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8v6H8zM2 9h2m-2 6h2m18-6h-2m2 6h-2M9 3v2m6-2v2m-6 14v2m6-2v2"/></svg></div><div class="capacity-copy"><span>GPU / VRAM</span><strong id="capacity-vram-value">—</strong></div><div class="capacity-meter"><span id="capacity-vram-meter"></span></div><small id="capacity-vram-meta">Ollama capacity</small></article>
+          <article class="capacity-card capacity-card--docker"><div class="capacity-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg></div><div class="capacity-copy"><span>Docker runtime</span><strong id="capacity-docker-value">Syncing</strong></div><div class="capacity-status"><span class="status-dot status-dot--success"></span><small id="capacity-docker-meta">Checking environment</small></div></article>
         </section>
         <div id="docker-status" class="sr-only" role="status" aria-live="polite"></div>
         <div id="environment-warning" class="warning-banner" role="alert" hidden></div>

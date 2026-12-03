@@ -581,11 +581,21 @@ function parseDiskTelemetry(output = "", filesystemOutput = "") {
 const getTelemetry = async () => {
   if (!sshClient) throw new Error("No SSH connection is active.");
   const telemetryCommand = "printf '__TEMP__\\n'; if command -v vcgencmd >/dev/null 2>&1; then vcgencmd measure_temp; else for f in /sys/class/thermal/thermal_zone*/temp; do [ -r \"$f\" ] && awk '{ printf \"%.1f C\\n\", $1 / 1000 }' \"$f\" && break; done; fi; printf '__CPU__\\n'; read_cpu() { awk '/^cpu / { print $2+$3+$4+$5+$6+$7+$8, $5+$6 }' /proc/stat; }; before=$(read_cpu); sleep 0.1; after=$(read_cpu); printf '%s %s\\n' $before $after; printf '__MEM__\\n'; free -m; printf '__NET__\\n'; read_net() { awk 'NR > 2 && /:/ { gsub(\":\", \"\", $1); total += $2 + $10 } END { print total + 0 }' /proc/net/dev; }; before=$(read_net); sleep 0.1; after=$(read_net); printf '%s %s\\n' $before $after; printf '__DISK__\\n'; read_disk() { awk '$3 ~ /^(sd[a-z]|nvme[0-9]+n[0-9]+|vd[a-z])$/ { read += $6; write += $10 } END { print read, write }' /proc/diskstats; }; before=$(read_disk); sleep 0.1; after=$(read_disk); printf '%s %s\\n' $before $after; printf '__FS__\\n'; df -P -B1 -x tmpfs -x devtmpfs 2>/dev/null || df -P";
-  const result = await executeRemoteResult(telemetryCommand, { timeoutMs: 10000 });
-  const remoteStatus = remoteStatusCache.value || {
-    docker: { dockerAvailable: false, containers: [], error: "Docker status is synchronizing." },
-    ollama: { models: [] }
-  };
+  const [telemetryResult, remoteStatusResult] = await Promise.allSettled([
+    executeRemoteResult(telemetryCommand, { timeoutMs: 10000 }),
+    getRemoteStatus()
+  ]);
+  if (telemetryResult.status === "rejected") throw telemetryResult.reason;
+  const result = telemetryResult.value;
+  const remoteStatus = remoteStatusResult.status === "fulfilled"
+    ? remoteStatusResult.value
+    : remoteStatusCache.value || {
+      docker: { dockerAvailable: false, containers: [], error: `Docker status is unavailable: ${remoteStatusResult.reason instanceof Error ? remoteStatusResult.reason.message : String(remoteStatusResult.reason)}` },
+      ollama: { models: [] }
+    };
+  if (remoteStatusResult.status === "rejected") {
+    console.warn("[SSH] Docker status refresh failed:", remoteStatusResult.reason instanceof Error ? remoteStatusResult.reason.message : String(remoteStatusResult.reason));
+  }
   const sections = String(result.stdout || "").split(/__(TEMP|CPU|MEM|NET|DISK|FS)__\r?\n/);
   const section = (name) => {
     const index = sections.indexOf(name);

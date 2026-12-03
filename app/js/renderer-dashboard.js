@@ -172,20 +172,19 @@
       const preset = Object.values(dockerPresets).find((item) => serviceKey(item.name) === serviceKey(name));
       const protocol = dockerProtocols[Object.keys(dockerPresets).find((key) => dockerPresets[key] === preset)] || "http";
       const url = launch?.url || (host && mappedPort && preset ? `${protocol}://${host}:${mappedPort}` : "");
-      card.innerHTML = `<div class="container-card-heading"><div><strong class="service-name"></strong><span class="service-id"></span></div><span class="container-state ${running ? "is-running" : ""}"><span class="status-dot"></span>${running ? "Running" : "Stopped"}</span></div><p class="container-image"></p><p class="container-status"></p>${url ? `<div class="container-next"><strong>Co dělat dál</strong><a class="container-url" target="_blank" rel="noreferrer"></a><button class="button button-small button-quiet" type="button" data-copy-url>Copy URL</button><p class="container-instructions"></p></div>` : ""}<div class="container-card-actions"><button class="button button-small button-secondary" type="button" data-docker-action="start">Start</button><button class="button button-small button-secondary" type="button" data-docker-action="stop">Stop</button><button class="button button-small button-secondary" type="button" data-docker-action="restart">Restart</button><button class="button button-small button-quiet" type="button" data-docker-action="logs">Logs</button><button class="button button-small button-danger" type="button" data-docker-action="delete">Delete</button></div>`;
+      card.innerHTML = `<div class="container-card-heading"><div class="container-identity"><strong class="service-name"></strong><span class="service-id"></span></div><span class="container-state ${running ? "is-running" : "is-stopped"}"><span class="status-dot"></span>${running ? "Running" : "Stopped"}</span></div><div class="container-details"><span class="container-image"></span><span class="container-ports"></span><span class="container-status"></span></div>${url ? `<div class="container-next"><strong>Next step</strong><a class="container-url" target="_blank" rel="noreferrer"></a><button class="button button-small button-quiet" type="button" data-copy-url>Copy URL</button><p class="container-instructions"></p></div>` : ""}<div class="container-card-actions"><button class="button button-small button-secondary" type="button" data-docker-action="${running ? "stop" : "start"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${running ? "M7 5h10v14H7z" : "m8 5 11 7-11 7z"}"/></svg>${running ? "Stop" : "Start"}</button><button class="button button-small button-secondary" type="button" data-docker-action="restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0 1 4M20 4v7h-7"/></svg>Restart</button><button class="button button-small button-secondary" type="button" data-docker-action="logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h10M4 20h8"/></svg>Logs</button><button class="button button-small button-danger" type="button" data-docker-action="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>Remove</button></div>`;
       card.dataset.containerName = name;
       card.querySelector(".service-name").textContent = name;
       card.querySelector(".service-id").textContent = String(container.id || "").slice(0, 12);
       card.querySelector(".container-image").textContent = String(container.image || "Image unavailable");
       card.querySelector(".container-status").textContent = String(container.status || "No status details");
+      card.querySelector(".container-ports").textContent = String(container.ports || "No published ports");
       if (url) {
         card.querySelector(".container-url").textContent = url;
         card.querySelector(".container-url").href = url;
         const presetId = Object.keys(dockerPresets).find((key) => dockerPresets[key] === preset);
         card.querySelector(".container-instructions").textContent = launch?.access?.instructions || dockerInstructions[presetId] || "Otevři službu a dokonči její úvodní nastavení.";
       }
-      card.querySelector('[data-docker-action="start"]').disabled = running;
-      card.querySelector('[data-docker-action="stop"]').disabled = !running;
       card.querySelector('[data-docker-action="restart"]').disabled = !running;
       elements.containerGrid.append(card);
     });
@@ -631,6 +630,19 @@
   const renderTelemetry = (telemetry) => {
     if (!telemetry) return;
     elements.error.hidden = true;
+    const vitals = $("server-vitals");
+    const cpuVital = $("vital-cpu");
+    const ramVital = $("vital-ram");
+    const diskVital = $("vital-disk");
+    if (vitals && cpuVital && ramVital && diskVital) {
+      const rootDisk = telemetry.disk?.filesystems?.find((filesystem) => filesystem.mount === "/");
+      vitals.hidden = false;
+      cpuVital.textContent = Number.isFinite(telemetry.cpuUsagePercent) ? `${telemetry.cpuUsagePercent}%` : "—";
+      ramVital.textContent = telemetry.memory
+        ? `${(telemetry.memory.usedMb / 1024).toFixed(1)} / ${(telemetry.memory.totalMb / 1024).toFixed(1)} GB`
+        : "—";
+      diskVital.textContent = rootDisk ? `${rootDisk.usagePercent}% · ${formatBytes(rootDisk.usedBytes)} / ${formatBytes(rootDisk.totalBytes)}` : "—";
+    }
     renderDockerStatus(telemetry.docker);
     elements.temperature.textContent = telemetry.cpuTemperatureC === null ? "N/A" : telemetry.cpuTemperatureC.toFixed(1);
     if (telemetry.cpuUsagePercent !== null) { addHistoryPoint("cpu", telemetry.cpuUsagePercent); elements.chartCpuValue.textContent = `${telemetry.cpuUsagePercent}%`; }
